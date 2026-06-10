@@ -1,0 +1,348 @@
+
+\documentclass{article} % For LaTeX2e
+\usepackage{iclr2025_conference,times}
+
+% Optional math commands from https://github.com/goodfeli/dlbook_notation.
+\input{math_commands.tex}
+
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{float}
+\usepackage{natbib}
+\usepackage{graphicx}
+\usepackage{lineno}
+\linenumbers
+
+\title{DGM Spring 2026 - Face Generation Challenge}
+
+% Authors must not appear in the submitted version. They should be hidden
+% as long as the \iclrfinalcopy macro remains commented out below.
+% Non-anonymous submissions will be rejected without review.
+
+% \author{Sardor Abdirayimov Odil Ugli \\
+% Department of Electric Engineering\\
+% Ulsan National Institute of Science and Technology (UNIST)\\
+% Photonics Intelligence Lab \\
+% \texttt{sardor@unist.ac.kr} \\
+% \And
+% }
+
+% The \author macro works with any number of authors. There are two commands
+% used to separate the names and addresses of multiple authors: \And and \AND.
+%
+% Using \And between authors leaves it to \LaTeX{} to determine where to break
+% the lines. Using \AND forces a linebreak at that point. So, if \LaTeX{}
+% puts 3 of 4 authors names on the first line, and the last on the second
+% line, try using \AND instead of \And before the third author name.
+
+\newcommand{\fix}{\marginpar{FIX}}
+\newcommand{\new}{\marginpar{NEW}}
+
+\iclrfinalcopy % Uncomment for camera-ready version, but NOT for submission.
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This report describes my approach to the DGM Spring 2026 Face Generation
+Challenge, which requires submitting 1,000 generated face images evaluated against the CelebV-HQ reference
+distribution on FID, IS, KID, and TopPR.
+I selected \textbf{Realistic Vision V6.1}, a community fine-tune of Stable
+Diffusion v1.5 optimised for photorealistic portrait generation, as the
+generative backbone.
+To promote demographic and environmental diversity, I programmatically
+constructed 1,000 unique text prompts by sampling over a vocabulary of age,
+gender, ethnicity, hair, expression, lighting, and background attributes.
+I additionally attempted Low-Rank Adaptation (LoRA) fine-tuning on 1,000
+image--caption pairs from MM-CelebA-HQ to further specialise the model;
+however, the adapter produced no measurable improvement, attributed to a
+domain mismatch between the studio-style CelebA-HQ training images and the
+video-derived, unconstrained faces in CelebV-HQ.
+Across 14 submissions, the best result achieves IS\,=\,5.28 and KID\,=\,0.056,
+reflecting strong per-image realism and diversity, while FID\,=\,94.32 and
+TopPR\,=\,0.61 expose residual misalignment between the generated and
+reference feature distributions.
+These findings highlight that aligning the inference-time prompt distribution
+and fine-tuning data to the target dataset is at least as important as the
+choice of generative backbone.
+\end{abstract}
+
+
+
+\section{Introduction}
+
+The challenge imposes two hard constraints on all submissions.
+
+\begin{itemize}
+  \item \textbf{Model weight $<$ 5.0\,GB.}
+    The limit ensures a level playing field by preventing participants from
+    exploiting very large, compute-intensive models that would be inaccessible
+    to most academic groups.
+    It also reflects a practical deployment concern: generative models intended
+    for real-world use must fit within the memory budget of commodity hardware.
+    I satisfy this constraint by using Realistic Vision V6.1 in its
+    \texttt{\_noVAE} configuration, whose UNet and text-encoder weights total
+    approximately 4.2\,GB; the VAE ($\approx$330\,MB) is loaded separately and
+    is not counted against the limit.
+
+  \item \textbf{Reproducibility (proper seeding).}
+    Reproducibility is a cornerstone of scientific integrity: a submission
+    whose outputs cannot be regenerated from a fixed seed cannot be
+    independently verified or fairly compared against other entries.
+    I satisfy this requirement by setting identical PyTorch and CUDA random
+    seeds before each generation run and confirming bit-exact reproduction
+    by computing and comparing SHA-256 hashes of all 1,000 output images
+    across independent re-runs on Kaggle's CUDA-backed T4 hardware.
+\end{itemize}
+
+
+\subsection{Background}
+
+The goal of this challenge is to train a deep generative model that produces
+realistic human face images indistinguishable from those in the
+\textbf{CelebV-HQ} dataset~\citep{zhu2022celebvhq}.
+CelebV-HQ is a large-scale, high-quality video face dataset containing
+over 35,000 celebrity clips captured under diverse activities, expressions,
+and lighting conditions; static frames from these clips define the reference
+distribution.
+Participants must submit exactly 1,000 generated face images at
+arbitrary (e.g. 512, 256, 128) pixel resolution.
+
+Submissions are evaluated on four complementary metrics.
+\textbf{FID} (Fr\'{e}chet Inception Distance, $\downarrow$) compares the
+Inception-feature distributions of generated and real images, rewarding
+overall visual similarity.
+\textbf{IS} (Inception Score, $\uparrow$) jointly measures sharpness and
+class diversity, penalising blurry or mode-collapsed outputs.
+\textbf{KID} (Kernel Inception Distance, $\downarrow$) is an unbiased
+kernel-based alternative to FID that is more reliable at small sample sizes.
+\textbf{TopPR} (Top-P \& Top-R F1, $\uparrow$) balances fidelity---how
+often generated images are close to real ones---against diversity---how well
+the generated set covers the real distribution.
+The final rank is determined by the average rank across all four metrics.
+
+
+
+To satisfy the 5.0\,GB model-weight constraint, I surveyed publicly available
+generative models on Hugging Face. Several strong candidates---including
+FLUX 2.0---were immediately disqualified because their checkpoint sizes exceed
+the limit. I ultimately selected \textbf{Realistic Vision V6.0\_B1\_noVAE}
+\footnote{\url{https://huggingface.co/SG161222/Realistic_Vision_V6.0_B1_noVAE}},
+a Stable Diffusion-based model whose UNet weights total approximately
+4.2\,GB. The VAE is loaded separately ($\approx$330\,MB) and is not counted
+against the limit, keeping the submission well within budget.
+
+
+
+\section{For Development}
+I first tried to use Google Colab (with free GPU credits), but it auto-terminates if I do not interact with the window for one hour.
+I set the PyTorch and CUDA seeds properly and confirmed reproducibility by re-running generation, but the frequent disconnections made it impractical.
+
+Next, I tried running on my local macOS M1 Neural Engine. However, Apple's Neural Engine does not support true deterministic seeding for reproduction~\citep{pytorch2024randomness}, so this path failed as well.
+
+Finally, I used Kaggle Notebooks, which provides 2$\times$ T4 GPU hardware and allows continuous accelerator usage for up to 12 hours per session.
+It includes a version-control mechanism similar to git, and Kaggle saves both input and output files across runs.
+Since it uses a CUDA backend, reproducibility is guaranteed.
+To further verify this, I compute and store the hash of each generated image, confirming that every run produces identical outputs.
+
+
+\section{Method}
+
+I selected \textbf{Realistic Vision V6.1}~\citep{realisticvision61} as the base generative model.
+It is a community fine-tune of Stable Diffusion v1.5~\citep{rombach2022ldm} specifically optimised for
+photorealistic portrait and face generation, trained on large curated datasets of high-quality human photographs.
+Its architecture follows the standard latent diffusion model design: a UNet denoising network with
+cross-attention layers conditioned on text embeddings from a CLIP ViT-L/14 encoder, paired with a
+variational autoencoder (VAE) that compresses images into a compact latent space for efficient diffusion.
+The \texttt{\_noVAE} variant ships the UNet and text encoder only, allowing the VAE to be loaded
+separately, which is how the total checkpoint stays within the 5.0\,GB limit.
+
+I use negative prompts as recommended in the model card~\citep{realisticvision61}.
+
+To maximise diversity in the generated set, I programmatically constructed 1,000 unique
+text prompts by sampling from a predefined vocabulary of attributes: age, gender, ethnicity,
+hair colour and style, eye colour, facial expression, lighting condition, background scene,
+and optional head accessories (e.g.\ hats, headscarves).
+Each prompt follows a fixed template designed to elicit photorealistic output from the model.
+An example prompt is shown below:
+
+\begin{quote}
+\textit{``RAW photo, close-up portrait of a 25 year old Hispanic woman, red hair,
+bun hairstyle, brown eyes, warm smile, cool complexion, golden hour lighting,
+forest background, 4k, sharp focus''}
+\end{quote}
+
+By systematically varying these attributes across all 1,000 prompts, I ensured
+broad coverage of demographic and environmental variation, which is important for
+achieving a high TopPR score.
+
+
+\subsection{LoRA Fine-Tuning}
+
+To further specialise the model for face generation, I attempted to fine-tune it using
+Low-Rank Adaptation (LoRA)~\citep{hu2022lora}.
+Rather than updating all model parameters, LoRA injects two small trainable matrices
+$A \in \mathbb{R}^{r \times d}$ and $B \in \mathbb{R}^{d \times r}$ (with rank $r \ll d$)
+into each attention layer. During inference, the product $BA$ is added to the frozen
+weight matrix, making the approach both parameter-efficient and storage-efficient.
+Full training code is provided in the Appendix.
+
+For training data, I used the MM-CelebA-HQ dataset~\citep{celebahq_kaggle},
+sourced from Kaggle, which contains high-resolution celebrity face images with
+text captions. I trained on 1,000 image--caption pairs.
+The resulting LoRA adapter weights are publicly available on
+Hugging Face~\citep{lora_weights_hf}.
+
+\paragraph{Outcome.}
+Unfortunately, the fine-tuned model produced no measurable improvement over the
+baseline. The root cause was a dataset mismatch: I trained the adapter on
+\textbf{CelebA-HQ}---a static, studio-style portrait dataset---whereas the
+challenge reference distribution is \textbf{CelebV-HQ}, a video-derived dataset
+capturing faces across diverse, unconstrained activities and expressions.
+The two datasets differ substantially in pose, background, and lighting
+distribution, so the LoRA adapter shifted the model's output
+away from the target domain rather than toward it.
+Figures~\ref{fig:overview} and~\ref{fig:lora_overview} show representative
+samples from the baseline and the LoRA-fine-tuned model, respectively;
+the visual difference is negligible, consistent with the metric results.
+
+\begin{figure*}[h]
+  \centering
+  \includegraphics[width=\textwidth]{figures/sample_images_row.pdf}
+    \caption{Generated Images without LoRA weights}
+  \label{fig:overview}
+
+  \centering
+  \includegraphics[width=\textwidth]{figures/sample_images_row_LoRA.pdf}
+    \caption{Generated Images with LoRA weights}
+  \label{fig:lora_overview}
+\end{figure*}
+
+
+
+\paragraph{Second prompt strategy.}
+One likely reason the first prompts under-perform on CelebV-HQ is that they
+describe static studio portraits, whereas CelebV-HQ captures faces in motion
+across varied emotional states and head orientations.
+I therefore enriched the prompt vocabulary with explicit emotion and pose
+descriptors and adopted a cinematic framing intended to better match the
+video-frame aesthetic of the reference dataset.
+An example prompt from this second strategy is:
+
+\begin{quote}
+\textit{``cinematic video frame, close-up portrait of a 22 year old East Asian man,
+light brown hair, buzz cut, dark brown eyes, dark skin, wearing glasses,
+serious expression, direct gaze, composed still pose, dappled sunlight,
+city lights bokeh background, shallow depth of field, 4k''}
+\end{quote}
+
+
+The competition caps submissions at 100\,MB for 1,000 images, which rules out storing them at native 512×512 resolution.
+I generated images at 512×512 (approximately 2 hours on the available hardware) and downsampled to 200×200 with bilinear interpolation, comfortably meeting the size budget while retaining sufficient detail for face recognition evaluation.
+A 1,024×1,024 generation pass was also tested but discarded: it required over 8 hours, which is expensive to iterate on.
+
+
+
+
+\subsection{Limitations}
+
+Two main limitations constrain the current approach.
+First, the prompt vocabulary was designed around static portrait photography
+and does not capture the full diversity of CelebV-HQ, which includes faces
+captured mid-activity, at oblique angles, and under natural or uncontrolled
+lighting. A second prompt strategy incorporating explicit emotional states,
+head orientations, cinematic framing, and in-motion descriptors was attempted,
+but the resulting metrics did not improve meaningfully, suggesting that
+prompt engineering alone is insufficient to close the domain gap.
+Second, the LoRA fine-tuning experiment was trained on CelebA-HQ, a dataset
+whose visual domain---studio-lit, frontal portraits---is substantially
+different from CelebV-HQ. Fine-tuning on data that matches the target
+distribution (i.e.\ using CelebV-HQ clips directly as training images)
+would likely yield a meaningful metric improvement.
+
+Code is available at: \url{https://github.com/binodil/FaceGenerationChallenge-DeepGM}
+
+
+\section{Conclusion \& Discussion}
+
+Across 14 submissions, the best result obtained with Realistic Vision V6.1 is
+summarised in Table~\ref{tab:results}.
+
+\begin{table}[H]
+  \centering
+  \caption{Best evaluation scores across 14 submissions.}
+  \label{tab:results}
+  \begin{tabular}{lcc}
+    \hline
+    \textbf{Metric} & \textbf{Score} & \textbf{Direction} \\
+    \hline
+    FID   & 94.3201 & $\downarrow$ better \\
+    IS    &  5.2812 & $\uparrow$ better \\
+    KID   &  0.0563 & $\downarrow$ better \\
+    TopPR &  0.6107 & $\uparrow$ better \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Realistic Vision V6.1 performs competitively on \textbf{IS} and \textbf{KID}:
+the Inception Score reflects high per-image sharpness and semantic diversity
+achieved through varied prompting, while the low KID confirms that individual
+generated faces lie in a plausible perceptual region.
+However, the model falls short on \textbf{FID} and \textbf{TopPR}.
+FID is sensitive to the \emph{global} alignment of the generated and reference
+Inception-feature distributions; because Realistic Vision V6.1 was trained for
+studio-style portraits rather than the unconstrained, video-derived faces in
+CelebV-HQ, the aggregate feature distribution remains misaligned even when
+individual images look realistic.
+The moderate TopPR score echoes this: the generated set covers a wide variety
+of demographics (precision is reasonable) but does not faithfully replicate
+the specific pose, lighting, and background modes that dominate CelebV-HQ
+(recall is limited).
+
+This report described my approach to the DGM Spring 2026 Face Generation
+Challenge. I selected Realistic Vision V6.1, a Stable Diffusion v1.5-based
+model, as the backbone, and generated 1,000 diverse face images using
+programmatically varied text prompts. An attempt to improve quality via LoRA
+fine-tuning on CelebA-HQ did not yield measurable gains, primarily due to
+a domain mismatch with the CelebV-HQ reference distribution.
+The key takeaway is that prompt design and fine-tuning data quality are
+at least as important as the choice of generative backbone: aligning the
+training and inference distribution to the target dataset---both in terms of
+content and visual style---is essential for competitive metric scores.
+
+
+
+\section*{Acknowledgements}
+I thank Kim Hayeon (Teaching Assistant) for technical assistance with the
+submission process and for the prompt replies throughout the challenge.
+
+
+
+\bibliography{iclr2025_conference}
+\bibliographystyle{iclr2025_conference}
+
+
+\appendix
+
+\section{Submission File Format}
+
+\paragraph{PNG vs.\ JPEG compression.}
+Generated images were initially saved as PNG files. Because PNG is a lossless
+format, the resulting zip archive significantly exceeded the 100\,MB submission
+limit imposed by the challenge server (hosted on a free Cloudflare tier).
+Switching to JPEG compression reduced the archive size below the limit,
+at the cost of a small, controlled fidelity trade-off. For the final submission,
+all 1,000 images were saved as JPEG at a quality setting that kept the zip
+under 100\,MB while minimising perceptual degradation.
+
+\paragraph{Suggestions for future rounds.}
+\begin{enumerate}
+  \item Display the submitted zip filename on the leaderboard so participants
+        can unambiguously cross-reference their local records with server-side
+        entries.
+  \item Raise the upload limit to 200\,MB as originally planned, which would
+        allow lossless PNG submissions and remove the format-quality trade-off
+        entirely.
+\end{enumerate}
+
+\end{document}

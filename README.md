@@ -31,12 +31,7 @@ Total   | Lower     | Average rank across all four metrics (FINAL RANK)
 It is advised to run in Kaggle platform as it offer free GPU credits. It provides easy version control over deep learning experiments.
 
 
-## Final Challenge Report (Takeaways)
-compiled pdf link
-
-
-
-
+[Final Challenge Report (Takeaways)](report.pdf)
 
 # License: MIT
 
