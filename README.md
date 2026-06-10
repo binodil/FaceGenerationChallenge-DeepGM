@@ -1,22 +1,17 @@
-
 # Face Generation Challenge - Deep Generative Models (Spring 2026)
 
-Train a model and submit 1000 face images.
+Rules: Train a model and submit 1000 face images.
 
-Image is .png
-Image is 256x256
+# Samples
 
-Maximum file size in 200MB
-img_0000.png
-img_0001.png
-....
-1000
-
-
--Use of pre-trained model is allowed (under 5GB)
-
-
-Both fine-tuned and trained from scratch are allowed.
+<p align="center">
+  <img src="output_images_200x200/img_0000.png" width="160"/>
+  <img src="output_images_200x200/img_0015.png" width="160"/>
+  <img src="output_images_200x200/img_0010.png" width="160"/>
+  <img src="output_images_200x200/img_0008.png" width="160"/>
+  <img src="output_images_200x200/img_0995.png" width="160"/>
+  <img src="output_images_200x200/img_0025.png" width="160"/>
+</p>
 
 Metric  | Direction | What it measures
 --------|-----------|-----------------------------------------------
@@ -39,6 +34,10 @@ It is advised to run in Kaggle platform as it offer free GPU credits. It provide
 
 ## Final Challenge Report (Takeaways)
 compiled pdf link
+
+
+
+
 
 # License: MIT
 
