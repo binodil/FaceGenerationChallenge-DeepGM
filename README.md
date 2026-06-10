@@ -9,7 +9,6 @@ Rules: Train a model and submit 1000 face images.
   <img src="output_images_200x200/img_0015.png" width="160"/>
   <img src="output_images_200x200/img_0010.png" width="160"/>
   <img src="output_images_200x200/img_0008.png" width="160"/>
-  <img src="output_images_200x200/img_0995.png" width="160"/>
   <img src="output_images_200x200/img_0025.png" width="160"/>
 </p>
 
